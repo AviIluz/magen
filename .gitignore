@@ -1,0 +1,3 @@
+dist/
+*.exe
+cmd/magen-setup/payload/

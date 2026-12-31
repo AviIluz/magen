@@ -1,0 +1,738 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>מגן — הגנת רשת</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --navy: #0f2744;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --warn: #9a3412;
+      --warn-bg: #ffedd5;
+      --danger: #991b1b;
+      --danger-bg: #fee2e2;
+      --soft: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+
+    /* NetSpark-style big clear status header */
+    .hero {
+      border-radius: 18px;
+      padding: 22px 24px;
+      color: #fff;
+      background: var(--navy);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 8px 20px rgba(15, 39, 68, 0.14);
+    }
+    .hero.ok { background: linear-gradient(135deg, #14532d, #166534); }
+    .hero.bad { background: linear-gradient(135deg, #7f1d1d, #991b1b); }
+    .hero.warn { background: linear-gradient(135deg, #9a3412, #c2410c); }
+    .hero-left { display: flex; align-items: center; gap: 14px; }
+    .shield {
+      width: 52px; height: 52px; border-radius: 14px;
+      background: rgba(255,255,255,0.16);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 28px;
+    }
+    .hero h1 { margin: 0; font-size: 24px; font-weight: 800; }
+    .hero p { margin: 2px 0 0; font-size: 13px; opacity: 0.92; }
+
+    .alert {
+      display: none; border-radius: 12px; padding: 12px 16px;
+      margin-bottom: 12px; font-size: 13.5px;
+      border-right: 5px solid var(--danger);
+      background: var(--danger-bg); color: #7f1d1d;
+    }
+    .alert.show { display: block; }
+    .alert.warn { background: var(--warn-bg); color: #7c2d12; border-right-color: #d97706; }
+    .alert.ok { background: var(--ok-bg); color: #14532d; border-right-color: var(--ok); }
+    .alert ul { margin: 6px 0 0; padding-right: 18px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .card h2 {
+      margin: 0 0 12px; font-size: 16px; font-weight: 700; color: var(--navy);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+
+    .health-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .tile {
+      background: var(--soft); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 12px;
+    }
+    .t-label { font-size: 11.5px; color: var(--muted); }
+    .t-val { font-size: 14px; font-weight: 800; margin-top: 2px; }
+    .t-val.ok { color: var(--ok); }
+    .t-val.bad { color: var(--danger); }
+    .t-val.warn { color: var(--warn); }
+    .t-sub { font-size: 11px; color: var(--muted); margin-top: 2px; word-break: break-word; }
+
+    .levels { display: grid; gap: 8px; margin-bottom: 14px; }
+    .lvl {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 10px 14px; border: 1.5px solid var(--border);
+      border-radius: 12px; cursor: pointer; background: #fff;
+    }
+    .lvl.selected { border-color: var(--primary); background: #eff6ff; }
+    .lvl input[type="radio"] { margin-top: 4px; accent-color: var(--primary); }
+    .lvl-title { font-size: 14px; font-weight: 700; }
+    .lvl-desc { font-size: 12.5px; color: var(--muted); }
+    .badge {
+      display: inline-block; background: #dbeafe; color: #1e40af;
+      font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
+      margin-right: 6px;
+    }
+
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .btn {
+      border: none; border-radius: 10px; padding: 10px 16px;
+      font-family: inherit; font-size: 13.5px; font-weight: 700;
+      cursor: pointer; background: var(--primary); color: #fff;
+    }
+    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-lg { padding: 12px 22px; font-size: 15px; flex: 1; min-width: 150px; }
+    .btn-ok { background: var(--ok); }
+    .btn-danger { background: #b91c1c; }
+    .btn-secondary { background: #e2e8f0; color: var(--ink); }
+    .btn-secondary:hover:not(:disabled) { background: #cbd5e1; }
+
+    .pw-box {
+      background: var(--soft); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 14px; margin: 14px 0 10px;
+    }
+    .pw-why { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px;
+      font-family: inherit; font-size: 13px; background: #fff; color: var(--ink);
+    }
+
+    .selftest-list { margin-top: 10px; display: grid; gap: 6px; }
+    .st-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--soft); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 10px; font-size: 12.5px;
+    }
+    .st-pass { border-right: 4px solid var(--ok); }
+    .st-fail { border-right: 4px solid var(--danger); background: #fef2f2; }
+    .st-warn { border-right: 4px solid #d97706; background: #fff7ed; }
+    .st-skip { border-right: 4px solid #94a3b8; }
+
+    details.adv {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; overflow: hidden;
+    }
+    details.adv summary {
+      cursor: pointer; list-style: none; padding: 14px 18px;
+      font-size: 13.5px; font-weight: 600; color: var(--muted);
+      display: flex; justify-content: space-between;
+    }
+    .adv-body { padding: 0 18px 18px; border-top: 1px solid var(--border); }
+    .adv-sec { margin-top: 16px; }
+    .adv-sec h3 { margin: 0 0 8px; font-size: 14px; color: var(--navy); }
+    .mono { font-family: Consolas, monospace; direction: ltr; unicode-bidi: embed; font-size: 11.5px; }
+    pre.logs {
+      background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 10px;
+      font-family: Consolas, monospace; font-size: 11px; direction: ltr; text-align: left;
+      max-height: 200px; overflow: auto; white-space: pre-wrap; margin: 0;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .err-line {
+      background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px;
+      padding: 7px 10px; font-size: 11.5px; color: #7f1d1d; margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Big clear NetSpark-style header -->
+    <header id="hero" class="hero warn">
+      <div class="hero-left">
+        <div class="shield">🛡️</div>
+        <div>
+          <h1 id="heroTitle">מגן — בודק מצב…</h1>
+          <p id="heroSub">הגנת רשת מקומית · מתעדכן מיד מול המנוע וחלון Windows</p>
+        </div>
+      </div>
+      <button class="btn btn-secondary" onclick="runSelfTest()" id="btnSelfTest">🔍 בדיקת הגנה</button>
+    </header>
+
+    <div id="toast" class="alert ok"></div>
+
+    <!-- Real component alerts -->
+    <div id="warnBanner" class="alert">
+      <strong id="warnTitle">שים לב:</strong>
+      <ul id="warnList"></ul>
+    </div>
+
+    <!-- Self-test live proof results -->
+    <section id="selfTestCard" class="card" style="display:none">
+      <h2>
+        <span>תוצאות בדיקת הגנה חיה (דרך הפרוקסי)</span>
+        <span id="stSummary" class="muted"></span>
+      </h2>
+      <div id="stResults" class="selftest-list"></div>
+    </section>
+
+    <!-- Single clean main card -->
+    <main class="card">
+      <div class="health-grid">
+        <div class="tile">
+          <div class="t-label">מנוע סינון</div>
+          <div id="hService" class="t-val">—</div>
+          <div id="hServiceSub" class="t-sub"></div>
+        </div>
+        <div class="tile">
+          <div class="t-label">פרוקסי מערכת (מאומת)</div>
+          <div id="hProxy" class="t-val">—</div>
+          <div id="hProxySub" class="t-sub mono"></div>
+        </div>
+        <div class="tile">
+          <div class="t-label">תעודת אבטחה (HTTPS)</div>
+          <div id="hCA" class="t-val">—</div>
+          <div id="hCASub" class="t-sub"></div>
+        </div>
+        <div class="tile">
+          <div class="t-label">שגיאה אחרונה בלוג</div>
+          <div id="hErr" class="t-val">—</div>
+          <div id="hErrSub" class="t-sub"></div>
+        </div>
+      </div>
+      <div id="lastErrBox" class="err-line mono" style="display:none"></div>
+
+      <!-- CA Action when missing -->
+      <div id="caPromptRow" class="row" style="display:none;margin-bottom:14px">
+        <button class="btn btn-secondary" id="btnInstallCA" onclick="installCA()">התקן תעודת אבטחה לסינון תמונות וסרטונים בתוך HTTPS</button>
+      </div>
+
+      <h2>
+        <span>רמת שמירה</span>
+        <span id="activeLvlLabel" class="muted"></span>
+      </h2>
+      <div id="levelsBox" class="levels"></div>
+
+      <!-- Primary buttons -->
+      <div class="row">
+        <button id="btnApply" class="btn btn-lg" onclick="applyLevel()">הפעל / שמור רמה</button>
+        <button id="btnStop" class="btn btn-danger" onclick="toggleStop()">עצור הגנה</button>
+      </div>
+      <p id="applyHint" class="muted" style="margin:8px 0 0;text-align:center"></p>
+
+      <!-- Focus-safe password gate with plain Hebrew explanation -->
+      <div class="pw-box">
+        <div style="font-size:13px;font-weight:700;color:#0f2744;margin-bottom:2px" id="authTitle">סיסמה להגנה על ההגדרות</div>
+        <p class="pw-why">למה צריך סיסמה? <strong>רק</strong> כדי שלא יוכלו להוריד רמת שמירה או לכבות את ההגנה בלי אישור. לבדיקות, צפייה בסטטוס או העלאת רמה — לא צריך סיסמה.</p>
+        <div id="authArea"></div>
+      </div>
+    </main>
+
+    <!-- Collapsed advanced settings & logs -->
+    <details class="adv" id="advDetails">
+      <summary>
+        <span>הגדרות מתקדמות ולוגים</span>
+        <span>▾</span>
+      </summary>
+      <div class="adv-body">
+        <div class="adv-sec">
+          <h3>בדיקת אתר ספציפי (בטוחה)</h3>
+          <div class="row" style="margin-bottom:6px">
+            <input id="testDomainInput" type="text" value="youtube.com" style="flex:1;min-width:160px">
+            <button class="btn btn-secondary" onclick="testDomain()">בדוק</button>
+          </div>
+          <div id="testResult" class="muted"></div>
+        </div>
+
+        <div class="adv-sec">
+          <h3>אתרים חריגים (אישור / חסימה)</h3>
+          <div class="row" style="margin-bottom:8px">
+            <input id="ovDomain" type="text" placeholder="example.com">
+            <select id="ovAction">
+              <option value="block">חסימה</option>
+              <option value="allow">אישור (למעט DoH/VPN)</option>
+            </select>
+            <button class="btn btn-secondary" onclick="addOverride()">הוסף</button>
+          </div>
+          <table>
+            <thead><tr><th>אתר</th><th>פעולה</th><th></th></tr></thead>
+            <tbody id="overridesBody"></tbody>
+          </table>
+        </div>
+
+        <div class="adv-sec">
+          <h3>חסימות אחרונות</h3>
+          <table>
+            <thead><tr><th>שעה</th><th>אתר</th><th>סיבה</th></tr></thead>
+            <tbody id="blocksBody"></tbody>
+          </table>
+        </div>
+
+        <div class="adv-sec">
+          <h3 style="display:flex;justify-content:space-between;align-items:center">
+            <span>קובץ לוג קבוע</span>
+            <button class="btn btn-secondary" onclick="refreshLogs()">רענן</button>
+          </h3>
+          <div id="logPathBox" class="mono muted" style="margin-bottom:6px"></div>
+          <pre id="logsPre" class="logs">טוען…</pre>
+        </div>
+
+        <div class="adv-sec">
+          <h3>תעודת אבטחה וכיבוי</h3>
+          <div class="row">
+            <button class="btn btn-secondary" onclick="removeCA()">הסר תעודת אבטחה</button>
+            <button class="btn btn-danger" onclick="shutdownClean()">כיבוי מלא ושחזור פרוקסי</button>
+          </div>
+          <p class="muted" style="margin:8px 0 0">סריקת תמונות AI כבדה (ONNX) לא מופעלת כברירת מחדל כדי שהמחשב יישאר מהיר. גישה ישירה לכתובת IP ותעבורה מוצפנת באפליקציות שלא עוברות בפרוקסי מערכת — מגבלות ידועות ומוצהרות.</p>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <script>
+    const TOKEN_KEY = "magen_session_token";
+    let sessionToken = sessionStorage.getItem(TOKEN_KEY) || "";
+    let selectedLevel = 5;
+    let userPicked = false;
+    let lastStatus = null;
+    let lastAuthKey = "";
+    let levelsBuilt = false;
+
+    const LEVELS = [
+      { id: 5, name: "רמת שמירה קיצונית", badge: "ברירת מחדל", desc: "חסימת תכנים פוגעניים, וידאו, תמונות, רשתות חברתיות, משחקים, חדשות ועקיפות." },
+      { id: 4, name: "מחמירה", desc: "חסימת אלימות, בידור וסרטונים לא מאושרים." },
+      { id: 3, name: "מאוזנת", desc: "חסימת פגיעה עצמית (רשימה חלקית) + רמה 2." },
+      { id: 2, name: "מאוזנת קלה", desc: "חסימת הימורים, סמים, הכרויות וחיפוש בטוח." },
+      { id: 1, name: "בסיסית", desc: "חסימת תכנים פוגעניים ועקיפות בלבד." }
+    ];
+
+    function showToast(msg, kind = "ok") {
+      const el = document.getElementById("toast");
+      el.className = "alert show " + kind;
+      el.textContent = msg;
+      clearTimeout(window._t);
+      window._t = setTimeout(() => el.classList.remove("show"), 5500);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+      if (sessionToken) headers["X-Magen-Session"] = sessionToken;
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const e = new Error(data.error || ("שגיאה (" + res.status + ")"));
+        e.status = res.status;
+        throw e;
+      }
+      return data;
+    }
+
+    function ensureLevelsDOM() {
+      if (levelsBuilt) return;
+      levelsBuilt = true;
+      const box = document.getElementById("levelsBox");
+      box.innerHTML = LEVELS.map(l => `
+        <label class="lvl" id="lvlLabel${l.id}">
+          <input type="radio" name="magenLevel" id="lvlRadio${l.id}" value="${l.id}" onchange="pickLevel(${l.id})">
+          <div>
+            <div class="lvl-title">${l.id}. ${l.name}${l.badge ? `<span class="badge">${l.badge}</span>` : ""}</div>
+            <div class="lvl-desc">${l.desc}</div>
+          </div>
+        </label>`).join("");
+    }
+
+    function updateLevelsSelection() {
+      ensureLevelsDOM();
+      for (const l of LEVELS) {
+        const lbl = document.getElementById("lvlLabel" + l.id);
+        const rad = document.getElementById("lvlRadio" + l.id);
+        const active = selectedLevel === l.id;
+        lbl.classList.toggle("selected", active);
+        if (document.activeElement !== rad) rad.checked = active;
+      }
+    }
+
+    function pickLevel(id) {
+      selectedLevel = id;
+      userPicked = true;
+      updateLevelsSelection();
+      updateHint();
+    }
+
+    function updateHint() {
+      if (!lastStatus) return;
+      const hint = document.getElementById("applyHint");
+      const cur = lastStatus.config.level;
+      if (selectedLevel < cur && lastStatus.auth.password_set && !lastStatus.auth.authenticated) {
+        hint.textContent = "כדי להוריד רמת שמירה צריך להזין סיסמה למטה.";
+      } else if (selectedLevel > cur) {
+        hint.textContent = "העלאת רמת שמירה לא דורשת סיסמה — לחץ 'הפעל / שמור רמה'.";
+      } else {
+        hint.textContent = "כל שינוי כאן מתעדכן מיד במנוע ובחלון Windows.";
+      }
+    }
+
+    // CRITICAL FIX: NEVER wipe authArea DOM while user is typing or when state key didn't change!
+    function renderAuthSafe(auth) {
+      const key = `${auth.password_set}|${auth.authenticated}|${auth.cooldown_active}`;
+      const area = document.getElementById("authArea");
+      const title = document.getElementById("authTitle");
+      const activeInside = area.contains(document.activeElement) && document.activeElement.tagName === "INPUT";
+
+      if (auth.cooldown_active) {
+        const cdEl = document.getElementById("cdSec");
+        if (cdEl) cdEl.textContent = auth.cooldown_seconds;
+      }
+
+      if (key === lastAuthKey || activeInside) {
+        return;
+      }
+      lastAuthKey = key;
+
+      if (!auth.password_set) {
+        title.textContent = "הגדרת סיסמה (פעם ראשונה)";
+        area.innerHTML = `
+          <div class="row">
+            <input id="setupPw" type="password" placeholder="בחר סיסמה (4 תווים לפחות)" style="flex:1;min-width:170px" onkeydown="if(event.key==='Enter')setupPassword()">
+            <button class="btn btn-secondary" onclick="setupPassword()">שמור סיסמה</button>
+          </div>`;
+        return;
+      }
+      if (auth.authenticated) {
+        const expStr = auth.expires_at ? new Date(auth.expires_at).toLocaleTimeString("he-IL") : "";
+        title.textContent = `סיסמה מאושרת (עד ${expStr})`;
+        area.innerHTML = `
+          <div class="row">
+            <button class="btn btn-secondary" onclick="logout()">נעל חזרה</button>
+          </div>`;
+        return;
+      }
+      if (auth.cooldown_active) {
+        title.textContent = "יותר מדי ניסיונות שגויים";
+        area.innerHTML = `<div class="muted" style="color:#991b1b">נסה שוב בעוד <span id="cdSec">${auth.cooldown_seconds}</span> שניות.</div>`;
+        return;
+      }
+      title.textContent = "הזנת סיסמה (להורדת רמה או עצירת הגנה)";
+      area.innerHTML = `
+        <div class="row">
+          <input id="loginPw" type="password" placeholder="הקלד סיסמה" style="flex:1;min-width:170px" onkeydown="if(event.key==='Enter')login()">
+          <button class="btn btn-secondary" onclick="login()">אשר סיסמה</button>
+        </div>`;
+    }
+
+    function renderStatus(data) {
+      lastStatus = data;
+      const sup = data.supervisor;
+      if (!userPicked) selectedLevel = data.config.level;
+      updateLevelsSelection();
+      renderAuthSafe(data.auth);
+
+      // Big NetSpark hero
+      const hero = document.getElementById("hero");
+      const hTitle = document.getElementById("heroTitle");
+      const hSub = document.getElementById("heroSub");
+      if (sup.mode === "fail_open") {
+        hero.className = "hero bad";
+        hTitle.textContent = "מצב חירום — ההגנה פתוחה";
+        hSub.textContent = "מנוע הסינון קרס שוב ושוב. לחץ 'הפעל / שמור רמה' לניסיון חוזר.";
+      } else if (sup.mode === "paused") {
+        hero.className = "hero warn";
+        hTitle.textContent = "הגנת רשת מושבתת";
+        hSub.textContent = "האתרים לא מסוננים כרגע.";
+      } else if (sup.ok) {
+        hero.className = "hero ok";
+        hTitle.textContent = "הגנת רשת פעילה";
+        hSub.textContent = `רמה ${data.config.level} · פרוקסי מאומת ב-Windows`;
+      } else {
+        hero.className = "hero bad";
+        hTitle.textContent = "הגנה לא תקינה — נדרשת בדיקה";
+        hSub.textContent = "רכיב קריטי כבוי או לא מאומת.";
+      }
+
+      const activeLvl = LEVELS.find(x => x.id === data.config.level);
+      document.getElementById("activeLvlLabel").textContent = activeLvl ? `פעיל כעת: ${activeLvl.name}` : "";
+
+      // Health tiles
+      const hSvc = document.getElementById("hService");
+      if (sup.mode === "active" && sup.worker_healthy) {
+        hSvc.className = "t-val ok"; hSvc.textContent = "פעיל ותקין";
+        document.getElementById("hServiceSub").textContent = sup.https_inspect_on ? "כולל סינון HTTPS" : "חסימת דומיינים";
+      } else if (sup.mode === "paused") {
+        hSvc.className = "t-val warn"; hSvc.textContent = "עצור";
+        document.getElementById("hServiceSub").textContent = "";
+      } else {
+        hSvc.className = "t-val bad"; hSvc.textContent = "לא פעיל";
+        document.getElementById("hServiceSub").textContent = sup.mode;
+      }
+
+      const hProxy = document.getElementById("hProxy");
+      if (sup.proxy_applied) {
+        hProxy.className = "t-val ok"; hProxy.textContent = "פעיל ומאומת";
+        document.getElementById("hProxySub").textContent = sup.proxy_addr;
+      } else {
+        hProxy.className = "t-val bad"; hProxy.textContent = "כבוי";
+        document.getElementById("hProxySub").textContent = sup.current_win_proxy || "לא מוגדר";
+      }
+
+      const hCA = document.getElementById("hCA");
+      const caRow = document.getElementById("caPromptRow");
+      if (sup.ca_verified) {
+        hCA.className = "t-val ok"; hCA.textContent = "מותקנת ומאומתת";
+        document.getElementById("hCASub").textContent = sup.ca_fingerprint ? sup.ca_fingerprint.slice(0, 12) + "…" : "";
+        caRow.style.display = "none";
+      } else {
+        hCA.className = "t-val warn"; hCA.textContent = "טרם אושרה";
+        document.getElementById("hCASub").textContent = "חסימת אתרים פעילה בלעדיה";
+        caRow.style.display = "flex";
+      }
+
+      const hErr = document.getElementById("hErr");
+      const errBox = document.getElementById("lastErrBox");
+      if (sup.last_log_error) {
+        hErr.className = "t-val bad"; hErr.textContent = "יש שגיאה";
+        document.getElementById("hErrSub").textContent = "ראה למטה";
+        errBox.style.display = "block";
+        errBox.textContent = sup.last_log_error;
+      } else {
+        hErr.className = "t-val ok"; hErr.textContent = "ללא שגיאות";
+        document.getElementById("hErrSub").textContent = "תקין";
+        errBox.style.display = "none";
+      }
+
+      // Warning banner
+      const warns = sup.warnings || [];
+      const wb = document.getElementById("warnBanner");
+      if (warns.length > 0) {
+        const hard = !sup.ok && sup.mode !== "paused";
+        wb.className = hard ? "alert show" : "alert show warn";
+        document.getElementById("warnTitle").textContent = hard ? "⚠️ שים לב — רכיב קריטי לא פעיל:" : "ℹ️ מידע להשלמת ההגנה:";
+        document.getElementById("warnList").innerHTML = warns.map(w => `<li>${w}</li>`).join("");
+      } else {
+        wb.className = "alert";
+      }
+
+      // Stop/Start button
+      const stopBtn = document.getElementById("btnStop");
+      if (sup.mode === "paused") {
+        stopBtn.textContent = "הפעל הגנה";
+        stopBtn.className = "btn btn-ok";
+      } else {
+        stopBtn.textContent = "עצור הגנה";
+        stopBtn.className = "btn btn-danger";
+      }
+
+      document.getElementById("logPathBox").textContent = sup.log_path;
+
+      // Overrides & recent blocks
+      const ovs = data.config.overrides || [];
+      document.getElementById("overridesBody").innerHTML = ovs.length ? ovs.map(o => `
+        <tr><td class="mono">${o.domain}</td><td>${o.action === "allow" ? "אישור" : "חסימה"}</td>
+        <td><button class="btn btn-secondary" style="padding:3px 8px;font-size:11px" onclick="removeOverride('${o.domain}')">מחק</button></td></tr>`).join("") :
+        `<tr><td colspan="3" class="muted">אין חריגים אישיים.</td></tr>`;
+
+      const blocks = (sup.worker_status && sup.worker_status.recent_blocks) || [];
+      document.getElementById("blocksBody").innerHTML = blocks.length ? blocks.slice(0, 20).map(b => `
+        <tr><td>${new Date(b.timestamp).toLocaleTimeString("he-IL")}</td><td class="mono">${b.domain}</td><td>${b.reason}</td></tr>`).join("") :
+        `<tr><td colspan="3" class="muted">אין חסימות עדיין.</td></tr>`;
+
+      updateHint();
+    }
+
+    async function refreshStatus() {
+      try {
+        const data = await api("/api/status");
+        renderStatus(data);
+      } catch (_) {
+        document.getElementById("hero").className = "hero bad";
+        document.getElementById("heroTitle").textContent = "מנוע מגן לא פועל";
+        document.getElementById("hService").className = "t-val bad";
+        document.getElementById("hService").textContent = "כבוי";
+      }
+    }
+
+    async function runSelfTest() {
+      const btn = document.getElementById("btnSelfTest");
+      btn.disabled = true; btn.textContent = "בודק…";
+      try {
+        const res = await api("/api/selftest", { method: "POST" });
+        document.getElementById("selfTestCard").style.display = "block";
+        document.getElementById("stSummary").textContent = res.all_critical_ok ? "כל הבדיקות הקריטיות עברו" : "יש בדיקה שנכשלה!";
+        document.getElementById("stResults").innerHTML = res.items.map(it => {
+          const cls = it.status === "pass" ? "st-pass" : it.status === "fail" ? "st-fail" : it.status === "warn" ? "st-warn" : "st-skip";
+          const icon = it.status === "pass" ? "✅" : it.status === "fail" ? "❌" : it.status === "warn" ? "⚠️" : "➖";
+          return `<div class="st-row ${cls}"><div><strong>${icon} ${it.name}</strong></div><div class="muted">${it.detail}</div></div>`;
+        }).join("");
+        await refreshStatus();
+      } catch (e) {
+        showToast(e.message, "");
+      } finally {
+        btn.disabled = false; btn.textContent = "🔍 בדיקת הגנה";
+      }
+    }
+
+    async function applyLevel() {
+      try {
+        const res = await api("/api/apply", {
+          method: "POST",
+          body: JSON.stringify({ level: selectedLevel, safe_search_enabled: true, block_images_in_max: true })
+        });
+        userPicked = false;
+        showToast(`רמה ${res.level} נשמרה והופעלה מיד במנוע.`, "ok");
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function toggleStop() {
+      const isPaused = lastStatus && lastStatus.supervisor.mode === "paused";
+      try {
+        if (isPaused) {
+          await api("/api/apply", { method: "POST", body: JSON.stringify({ level: selectedLevel }) });
+          showToast("הגנת הרשת הופעלה.", "ok");
+        } else {
+          await api("/api/protection", { method: "POST", body: JSON.stringify({ action: "pause" }) });
+          showToast("הגנת הרשת נעצרה.", "warn");
+        }
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function installCA() {
+      const btn = document.getElementById("btnInstallCA");
+      btn.disabled = true; btn.textContent = "ממתין לאישור בחלון Windows…";
+      try {
+        const res = await api("/api/ca/install", { method: "POST" });
+        showToast(res.ca.detail, "ok");
+        await refreshStatus();
+      } catch (e) {
+        showToast(e.message, "warn");
+      } finally {
+        btn.disabled = false; btn.textContent = "התקן תעודת אבטחה לסינון תמונות וסרטונים בתוך HTTPS";
+      }
+    }
+
+    async function removeCA() {
+      try {
+        await api("/api/ca/remove", { method: "POST" });
+        showToast("תעודת האבטחה הוסרה.", "ok");
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function setupPassword() {
+      const pw = document.getElementById("setupPw").value;
+      try {
+        const res = await api("/api/auth/setup", { method: "POST", body: JSON.stringify({ password: pw }) });
+        sessionToken = res.token; sessionStorage.setItem(TOKEN_KEY, sessionToken);
+        lastAuthKey = "";
+        showToast("הסיסמה נשמרה בהצלחה.", "ok");
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function login() {
+      const pw = document.getElementById("loginPw").value;
+      try {
+        const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: pw }) });
+        sessionToken = res.token; sessionStorage.setItem(TOKEN_KEY, sessionToken);
+        lastAuthKey = "";
+        showToast("הסיסמה אושרה.", "ok");
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); lastAuthKey = ""; await refreshStatus(); }
+    }
+
+    async function logout() {
+      try { await api("/api/auth/logout", { method: "POST" }); } catch (_) {}
+      sessionToken = ""; sessionStorage.removeItem(TOKEN_KEY); lastAuthKey = "";
+      await refreshStatus();
+    }
+
+    async function addOverride() {
+      const domain = document.getElementById("ovDomain").value.trim();
+      const action = document.getElementById("ovAction").value;
+      if (!domain) return;
+      try {
+        await api("/api/overrides", { method: "POST", body: JSON.stringify({ op: "add", domain, action }) });
+        document.getElementById("ovDomain").value = "";
+        showToast("נשמר.", "ok");
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function removeOverride(domain) {
+      try {
+        await api("/api/overrides", { method: "POST", body: JSON.stringify({ op: "remove", domain }) });
+        await refreshStatus();
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function testDomain() {
+      const d = document.getElementById("testDomainInput").value.trim();
+      if (!d) return;
+      try {
+        const r = await api("/api/test?domain=" + encodeURIComponent(d));
+        document.getElementById("testResult").textContent = r.allowed
+          ? `✅ מותר: ${r.domain}`
+          : `🚫 חסום: ${r.domain} — ${r.reason}`;
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    async function refreshLogs() {
+      try {
+        const data = await api("/api/logs?lines=80");
+        document.getElementById("logsPre").textContent = (data.lines || []).join("\n") || "(הלוג ריק)";
+      } catch (e) { document.getElementById("logsPre").textContent = e.message; }
+    }
+
+    async function shutdownClean() {
+      if (!confirm("לכבות את מגן ולשחזר את הגלישה הרגילה?")) return;
+      try {
+        await api("/api/shutdown", { method: "POST" });
+        showToast("מגן כובה והפרוקסי שוחזר.", "ok");
+      } catch (e) { showToast(e.message, ""); }
+    }
+
+    document.getElementById("advDetails").addEventListener("toggle", (e) => {
+      if (e.target.open) refreshLogs();
+    });
+
+    ensureLevelsDOM();
+    refreshStatus();
+    refreshLogs();
+    setInterval(refreshStatus, 5000);
+  </script>
+</body>
+</html>
