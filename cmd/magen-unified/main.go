@@ -228,6 +228,47 @@ func runUninstall(paths config.Paths, installDir string, silent, purge bool) {
 	}
 }
 
+func runFinishInstall(paths config.Paths, installDir string, silent, noLaunch bool) {
+	if installDir == "" {
+		installDir = installer.DefaultInstallDir()
+	}
+	if err := paths.EnsureDirs(); err != nil {
+		fatalNotify("מגן — שגיאת התקנה", fmt.Sprintf("לא ניתן ליצור תיקיות נתונים:\n%v", err))
+		os.Exit(1)
+	}
+
+	exe, err := os.Executable()
+	if err != nil {
+		fatalNotify("מגן — שגיאת התקנה", fmt.Sprintf("לא ניתן לאתר את קובץ מגן:\n%v", err))
+		os.Exit(1)
+	}
+	payload, err := os.ReadFile(exe)
+	if err != nil {
+		fatalNotify("מגן — שגיאת התקנה", fmt.Sprintf("לא ניתן לקרוא את קובץ מגן:\n%v", err))
+		os.Exit(1)
+	}
+
+	logPath := filepath.Join(paths.LogsDir, "setup.log")
+	logger, err := logging.New(logPath, version.DefaultLogMaxBytes, version.DefaultLogMaxBackups, false)
+	if err != nil {
+		fatalNotify("מגן — שגיאת התקנה", fmt.Sprintf("לא ניתן לפתוח קובץ לוג:\n%s\n%v", logPath, err))
+		os.Exit(1)
+	}
+	defer logger.Close()
+
+	if err := installer.InstallOrUpgrade(installer.InstallOptions{
+		InstallDir: installDir,
+		DataDir:    paths.BaseDir,
+		Payloads:   []installer.PayloadFile{{Name: "Magen.exe", Data: payload}},
+		Silent:     silent,
+		NoLaunch:   noLaunch,
+	}, logger); err != nil {
+		logger.Critical("setup", "finish_install_failed", err.Error())
+		fatalNotify("מגן — התקנת מגן נכשלה", fmt.Sprintf("ההתקנה לא הושלמה:\n%v\n\nלוג: %s", err, logPath))
+		os.Exit(1)
+	}
+}
+
 func ensureAgentRunning(paths config.Paths, uiPort int) {
 	if isAgentAlive(uiPort) {
 		return
