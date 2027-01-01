@@ -3,6 +3,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -94,6 +95,10 @@ func readCurrentWinProxy() (ProxySnapshot, error) {
 	if val, _, err := k.GetStringValue("AutoConfigURL"); err == nil {
 		snap.AutoConfigURL = val
 	}
+	if val, _, err := k.GetIntegerValue("AutoDetect"); err == nil {
+		snap.AutoDetect = uint32(val)
+		snap.HasAutoDetect = true
+	}
 	return snap, nil
 }
 
@@ -134,8 +139,12 @@ func (w *windowsProxyManager) Apply(proxyAddr string, backupPath string) error {
 	defer k.Close()
 
 	// Disable conflicting PAC AutoConfigURL if set (original is saved in backup!).
-	_ = k.DeleteValue("AutoConfigURL")
-	_ = k.SetDWordValue("AutoDetect", 0)
+	if err := k.DeleteValue("AutoConfigURL"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return fmt.Errorf("disable AutoConfigURL: %w", err)
+	}
+	if err := k.SetDWordValue("AutoDetect", 0); err != nil {
+		return fmt.Errorf("disable AutoDetect: %w", err)
+	}
 	if err := k.SetDWordValue("ProxyEnable", 1); err != nil {
 		return fmt.Errorf("set ProxyEnable: %w", err)
 	}
@@ -157,8 +166,14 @@ func (w *windowsProxyManager) Apply(proxyAddr string, backupPath string) error {
 		return fmt.Errorf("WinINET readback mismatch: ProxyEnable=%d ProxyServer=%q (expected %q)",
 			verified.ProxyEnable, verified.ProxyServer, proxyAddr)
 	}
+	if verified.ProxyOverride != "localhost;127.0.0.1;::1;<local>" {
+		return fmt.Errorf("WinINET ProxyOverride readback mismatch: %q", verified.ProxyOverride)
+	}
 	if verified.AutoConfigURL != "" {
 		return fmt.Errorf("AutoConfigURL still active (%q) and may bypass Magen proxy", verified.AutoConfigURL)
+	}
+	if verified.AutoDetect != 0 {
+		return fmt.Errorf("AutoDetect remains enabled (%d) and may bypass Magen proxy", verified.AutoDetect)
 	}
 	return nil
 }
@@ -174,32 +189,67 @@ func (w *windowsProxyManager) Restore(proxyAddr string, backupPath string) (stri
 	defer k.Close()
 
 	if snapErr == nil && snap.SavedByMagen && !isMagenLikeProxy(snap.ProxyServer, proxyAddr) {
-		_ = k.SetDWordValue("ProxyEnable", snap.ProxyEnable)
+		if err := k.SetDWordValue("ProxyEnable", snap.ProxyEnable); err != nil {
+			return "", fmt.Errorf("restore ProxyEnable: %w", err)
+		}
 		if snap.ProxyServer != "" {
-			_ = k.SetStringValue("ProxyServer", snap.ProxyServer)
-		} else {
-			_ = k.DeleteValue("ProxyServer")
+			if err := k.SetStringValue("ProxyServer", snap.ProxyServer); err != nil {
+				return "", fmt.Errorf("restore ProxyServer: %w", err)
+			}
+		} else if err := k.DeleteValue("ProxyServer"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return "", fmt.Errorf("remove Magen ProxyServer: %w", err)
 		}
 		if snap.ProxyOverride != "" {
-			_ = k.SetStringValue("ProxyOverride", snap.ProxyOverride)
-		} else {
-			_ = k.DeleteValue("ProxyOverride")
+			if err := k.SetStringValue("ProxyOverride", snap.ProxyOverride); err != nil {
+				return "", fmt.Errorf("restore ProxyOverride: %w", err)
+			}
+		} else if err := k.DeleteValue("ProxyOverride"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return "", fmt.Errorf("remove Magen ProxyOverride: %w", err)
 		}
 		if snap.AutoConfigURL != "" {
-			_ = k.SetStringValue("AutoConfigURL", snap.AutoConfigURL)
+			if err := k.SetStringValue("AutoConfigURL", snap.AutoConfigURL); err != nil {
+				return "", fmt.Errorf("restore AutoConfigURL: %w", err)
+			}
+		} else if err := k.DeleteValue("AutoConfigURL"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return "", fmt.Errorf("remove Magen AutoConfigURL: %w", err)
+		}
+		if snap.HasAutoDetect {
+			if err := k.SetDWordValue("AutoDetect", snap.AutoDetect); err != nil {
+				return "", fmt.Errorf("restore AutoDetect: %w", err)
+			}
+		} else if err := k.DeleteValue("AutoDetect"); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return "", fmt.Errorf("remove Magen AutoDetect: %w", err)
 		}
 		notifyProxyChanged()
-		_ = os.Remove(backupPath)
+		verified, err := readCurrentWinProxy()
+		if err != nil {
+			return "", fmt.Errorf("verify restored proxy settings: %w", err)
+		}
+		if verified.ProxyEnable != snap.ProxyEnable || verified.ProxyServer != snap.ProxyServer ||
+			verified.ProxyOverride != snap.ProxyOverride || verified.AutoConfigURL != snap.AutoConfigURL ||
+			snap.HasAutoDetect && verified.AutoDetect != snap.AutoDetect {
+			return "", fmt.Errorf("restored proxy settings did not match saved state")
+		}
+		if err := os.Remove(backupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("remove proxy backup: %w", err)
+		}
 		return fmt.Sprintf("restored original proxy (ProxyEnable=%d, ProxyServer=%q)", snap.ProxyEnable, snap.ProxyServer), nil
 	}
 
 	// Safe fallback: ALWAYS clear stale Magen proxy even if backup is missing or corrupt!
-	if curErr == nil && (isMagenLikeProxy(current.ProxyServer, proxyAddr) || current.ProxyEnable == 1 && current.ProxyServer == "") {
-		_ = k.SetDWordValue("ProxyEnable", 0)
-		_ = k.DeleteValue("ProxyServer")
-		_ = k.DeleteValue("ProxyOverride")
+	if curErr == nil && isMagenLikeProxy(current.ProxyServer, proxyAddr) {
+		if err := k.SetDWordValue("ProxyEnable", 0); err != nil {
+			return "", fmt.Errorf("disable stale Magen proxy: %w", err)
+		}
+		for _, name := range []string{"ProxyServer", "ProxyOverride", "AutoConfigURL"} {
+			if err := k.DeleteValue(name); err != nil && !errors.Is(err, registry.ErrNotExist) {
+				return "", fmt.Errorf("remove stale proxy value %s: %w", name, err)
+			}
+		}
 		notifyProxyChanged()
-		_ = os.Remove(backupPath)
+		if err := os.Remove(backupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("remove proxy backup: %w", err)
+		}
 		return "cleared stale Magen proxy (ProxyEnable=0)", nil
 	}
 
@@ -214,7 +264,9 @@ func (w *windowsProxyManager) Status(expectedAddr string) (bool, string, error) 
 	if err != nil {
 		return false, "", err
 	}
-	enabled := cur.ProxyEnable == 1 && PointsToAddr(cur.ProxyServer, expectedAddr) && cur.AutoConfigURL == ""
+	enabled := cur.ProxyEnable == 1 && PointsToAddr(cur.ProxyServer, expectedAddr) &&
+		cur.ProxyOverride == "localhost;127.0.0.1;::1;<local>" &&
+		cur.AutoConfigURL == "" && (!cur.HasAutoDetect || cur.AutoDetect == 0)
 	return enabled, cur.ProxyServer, nil
 }
 
@@ -283,9 +335,9 @@ func RemoveAutostart() error {
 	return nil
 }
 
-// ApplyBrowserDoHPoliciesHKCU disables built-in DoH bypass and locks system proxy in
-// Chrome, Edge, and Brave using pure Win32 registry calls (zero PowerShell, zero flashing window!).
-func ApplyBrowserDoHPoliciesHKCU() {
+// ApplyBrowserDoHPoliciesHKCU disables built-in DoH bypass and selects the system proxy
+// in Chromium browsers and Firefox using Win32 registry calls.
+func ApplyBrowserDoHPoliciesHKCU() error {
 	keys := []string{
 		`SOFTWARE\Policies\Google\Chrome`,
 		`SOFTWARE\Policies\Microsoft\Edge`,
@@ -294,12 +346,45 @@ func ApplyBrowserDoHPoliciesHKCU() {
 	for _, path := range keys {
 		k, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.SET_VALUE)
 		if err != nil {
-			continue
+			return fmt.Errorf("create browser policy %s: %w", path, err)
 		}
-		_ = k.SetStringValue("DnsOverHttpsMode", "off")
-		_ = k.SetStringValue("ProxyMode", "system")
+		if err := k.SetStringValue("DnsOverHttpsMode", "off"); err != nil {
+			_ = k.Close()
+			return fmt.Errorf("set DoH policy %s: %w", path, err)
+		}
+		if err := k.SetStringValue("ProxyMode", "system"); err != nil {
+			_ = k.Close()
+			return fmt.Errorf("set proxy policy %s: %w", path, err)
+		}
 		k.Close()
 	}
+	for _, path := range []string{
+		`SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS`,
+		`SOFTWARE\Policies\Mozilla\Firefox\Proxy`,
+	} {
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, path, registry.SET_VALUE)
+		if err != nil {
+			return fmt.Errorf("create Firefox policy %s: %w", path, err)
+		}
+		switch filepath.Base(path) {
+		case "DNSOverHTTPS":
+			if err := k.SetDWordValue("Enabled", 0); err != nil {
+				_ = k.Close()
+				return fmt.Errorf("disable Firefox DoH: %w", err)
+			}
+			if err := k.SetDWordValue("Locked", 1); err != nil {
+				_ = k.Close()
+				return fmt.Errorf("lock Firefox DoH policy: %w", err)
+			}
+		case "Proxy":
+			if err := k.SetStringValue("Mode", "system"); err != nil {
+				_ = k.Close()
+				return fmt.Errorf("set Firefox system proxy policy: %w", err)
+			}
+		}
+		k.Close()
+	}
+	return nil
 }
 
 // RemoveBrowserDoHPoliciesHKCU cleanly removes Magen's per-user browser policies on uninstall.
@@ -308,14 +393,17 @@ func RemoveBrowserDoHPoliciesHKCU() {
 		`SOFTWARE\Policies\Google\Chrome`,
 		`SOFTWARE\Policies\Microsoft\Edge`,
 		`SOFTWARE\Policies\BraveSoftware\Brave`,
+		`SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS`,
+		`SOFTWARE\Policies\Mozilla\Firefox\Proxy`,
 	}
 	for _, path := range keys {
 		k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.SET_VALUE)
 		if err != nil {
 			continue
 		}
-		_ = k.DeleteValue("DnsOverHttpsMode")
-		_ = k.DeleteValue("ProxyMode")
+		for _, name := range []string{"DnsOverHttpsMode", "ProxyMode", "Enabled", "Locked", "Mode"} {
+			_ = k.DeleteValue(name)
+		}
 		k.Close()
 	}
 }
@@ -429,17 +517,53 @@ func BrowserDoHHardened() bool {
 		{registry.CURRENT_USER, `SOFTWARE\Policies\Google\Chrome`},
 		{registry.LOCAL_MACHINE, `SOFTWARE\Policies\Microsoft\Edge`},
 		{registry.CURRENT_USER, `SOFTWARE\Policies\Microsoft\Edge`},
+		{registry.LOCAL_MACHINE, `SOFTWARE\Policies\BraveSoftware\Brave`},
+		{registry.CURRENT_USER, `SOFTWARE\Policies\BraveSoftware\Brave`},
+	}
+	hardened := map[string]bool{
+		"chrome": false,
+		"edge":   false,
+		"brave":  false,
 	}
 	for _, entry := range keys {
 		k, err := registry.OpenKey(entry.root, entry.path, registry.QUERY_VALUE)
 		if err != nil {
 			continue
 		}
-		val, _, err := k.GetStringValue("DnsOverHttpsMode")
+		doh, _, dohErr := k.GetStringValue("DnsOverHttpsMode")
+		proxyMode, _, proxyErr := k.GetStringValue("ProxyMode")
 		k.Close()
-		if err == nil && strings.EqualFold(val, "off") {
-			return true
+		if dohErr == nil && strings.EqualFold(doh, "off") && proxyErr == nil && strings.EqualFold(proxyMode, "system") {
+			switch {
+			case strings.Contains(entry.path, `\Google\Chrome`):
+				hardened["chrome"] = true
+			case strings.Contains(entry.path, `\Microsoft\Edge`):
+				hardened["edge"] = true
+			case strings.Contains(entry.path, `\BraveSoftware\Brave`):
+				hardened["brave"] = true
+			}
 		}
 	}
-	return false
+	firefoxHardened := false
+	for _, root := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
+		doh, dohErr := registry.OpenKey(root, `SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS`, registry.QUERY_VALUE)
+		proxyMode, proxyErr := registry.OpenKey(root, `SOFTWARE\Policies\Mozilla\Firefox\Proxy`, registry.QUERY_VALUE)
+		if dohErr != nil || proxyErr != nil {
+			if doh != 0 {
+				_ = doh.Close()
+			}
+			if proxyMode != 0 {
+				_ = proxyMode.Close()
+			}
+			continue
+		}
+		enabled, _, enabledErr := doh.GetIntegerValue("Enabled")
+		mode, _, modeErr := proxyMode.GetStringValue("Mode")
+		_ = doh.Close()
+		_ = proxyMode.Close()
+		if enabledErr == nil && enabled == 0 && modeErr == nil && strings.EqualFold(mode, "system") {
+			firefoxHardened = true
+		}
+	}
+	return hardened["chrome"] && hardened["edge"] && hardened["brave"] && firefoxHardened
 }

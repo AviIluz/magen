@@ -631,8 +631,9 @@
     }
 
     async function installCA() {
+      if (!window.confirm("תעודת האבטחה תאפשר למגן לבדוק תעבורה מוצפנת כדי לסנן תמונות וסרטונים. Windows ישמור אותה בחנות האמון של המשתמש. להמשיך?")) return;
       const btn = document.getElementById("btnInstallCA");
-      btn.disabled = true; btn.textContent = "ממתין לאישור בחלון Windows…";
+      btn.disabled = true; btn.textContent = "מתקין ומוודא…";
       try {
         const res = await api("/api/ca/install", { method: "POST" });
         showToast(res.ca.detail, "ok");
@@ -657,6 +658,8 @@
       try {
         const res = await api("/api/auth/setup", { method: "POST", body: JSON.stringify({ password: pw }) });
         sessionToken = res.token; sessionStorage.setItem(TOKEN_KEY, sessionToken);
+        const input = document.getElementById("setupPw");
+        if (input) { input.value = ""; input.blur(); }
         lastAuthKey = "";
         showToast("הסיסמה נשמרה בהצלחה.", "ok");
         await refreshStatus();
@@ -668,6 +671,8 @@
       try {
         const res = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ password: pw }) });
         sessionToken = res.token; sessionStorage.setItem(TOKEN_KEY, sessionToken);
+        const input = document.getElementById("loginPw");
+        if (input) { input.value = ""; input.blur(); }
         lastAuthKey = "";
         showToast("הסיסמה אושרה.", "ok");
         await refreshStatus();

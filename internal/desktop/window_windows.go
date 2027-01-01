@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"magen-v1-core/internal/installer"
 	"magen-v1-core/internal/platform"
 )
 
@@ -574,7 +575,11 @@ func (a *winApp) onSelfTest() {
 }
 
 func (a *winApp) onInstallCA() {
-	setText(a.hTest, "פותח חלון אישור של Windows להתקנת תעודת האבטחה…")
+	if !installer.AskYesNo("התקנת תעודת אבטחה", "התעודה תאפשר לסנן תמונות וסרטונים בתוך אתרים מוצפנים. היא תתווסף לחנות האמון של משתמש Windows זה. להמשיך?") {
+		setText(a.hTest, "התקנת תעודת האבטחה בוטלה.")
+		return
+	}
+	setText(a.hTest, "מתקין ומוודא את תעודת האבטחה…")
 	go func() {
 		code, data, err := a.apiJSON(http.MethodPost, "/api/ca/install", nil)
 		if err != nil || code != http.StatusOK {

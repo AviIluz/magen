@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -112,21 +114,21 @@ type Supervisor struct {
 	healthInterval time.Duration
 	restartDelay   time.Duration
 
-	mu              sync.Mutex
-	mode            Mode
-	workerCmd       *exec.Cmd
-	workerPID       int
-	workerHealthy   bool
-	workerStatus    *proxy.WorkerStatus
-	proxyApplied    bool
-	crashTimes      []time.Time
-	restartCount    int
-	failOpenReason  string
-	failOpenAt      *time.Time
-	lastError       string
-	startedAt       time.Time
-	paused          bool
-	stopRequested   bool
+	mu             sync.Mutex
+	mode           Mode
+	workerCmd      *exec.Cmd
+	workerPID      int
+	workerHealthy  bool
+	workerStatus   *proxy.WorkerStatus
+	proxyApplied   bool
+	crashTimes     []time.Time
+	restartCount   int
+	failOpenReason string
+	failOpenAt     *time.Time
+	lastError      string
+	startedAt      time.Time
+	paused         bool
+	stopRequested  bool
 
 	// Cached OS health checks (refreshed every 30s or explicitly invalidated).
 	cacheAt          time.Time
@@ -364,7 +366,9 @@ waitLoop:
 				s.proxyApplied = false
 				s.mu.Unlock()
 			} else {
-				platform.ApplyBrowserDoHPoliciesHKCU()
+				if err := platform.ApplyBrowserDoHPoliciesHKCU(); err != nil {
+					s.logger.Warn("supervisor", "browser_policy_failed", err.Error())
+				}
 				s.InvalidateHealthCache()
 				s.mu.Lock()
 				s.proxyApplied = true
@@ -578,11 +582,15 @@ func (s *Supervisor) Snapshot() Snapshot {
 	if cfg.AutoManageProxy && s.mode == ModeActive && !proxyActive {
 		warnings = append(warnings, "פרוקסי המערכת אינו מוגדר במחשב — דפדפנים עוקפים את מגן.")
 	}
+	if runtime.GOOS == "windows" && s.mode == ModeActive && !dohHardened {
+		warnings = append(warnings, "הגדרות הדפדפנים למניעת עקיפת DNS עדיין לא אומתו.")
+	}
 	if !caSt.Verified {
 		warnings = append(warnings, "תעודת אבטחה מקומית טרם אושרה: חסימת אתרים ווידאו פעילה (כולל יוטיוב), אך סינון תמונות וסרטונים בתוך HTTPS דורש אישור תעודה.")
 	}
 
-	ok := s.mode == ModeActive && s.workerHealthy && (!cfg.AutoManageProxy || proxyActive)
+	ok := s.mode == ModeActive && s.workerHealthy && (!cfg.AutoManageProxy || proxyActive) &&
+		(runtime.GOOS != "windows" || dohHardened)
 	var stCopy *proxy.WorkerStatus
 	httpsInspect := false
 	if s.workerStatus != nil {
@@ -695,6 +703,28 @@ func (s *Supervisor) RunSelfTest() SelfTestResult {
 		}
 	}
 
+	// Probe a video-shaped request through the proxy itself; this is independent
+	// of upstream media servers and proves path-based stream blocking works.
+	if cfg.Level >= config.LevelStrict {
+		code, err := probeProxyHTTP(proxyAddr, "http://example.com/magen-ci-video-test.mp4")
+		if err == nil && code == http.StatusForbidden {
+			res.Items = append(res.Items, SelfTestItem{
+				Name:   "חסימת סרטונים",
+				OK:     true,
+				Status: "pass",
+				Detail: "בקשת וידאו נחסמה בפועל דרך הפרוקסי (HTTP 403)",
+			})
+		} else {
+			res.AllCriticalOK = false
+			res.Items = append(res.Items, SelfTestItem{
+				Name:   "חסימת סרטונים",
+				OK:     false,
+				Status: "fail",
+				Detail: fmt.Sprintf("בקשת וידאו לא נחסמה (קוד=%d שגיאה=%v)", code, err),
+			})
+		}
+	}
+
 	// 4. Real CONNECT block probe: dns.google (DoH bypass — always blocked!)
 	dohCode, dohErr := probeProxyConnect(proxyAddr, "dns.google:443")
 	if dohErr == nil && dohCode == 403 {
@@ -744,7 +774,52 @@ func (s *Supervisor) RunSelfTest() SelfTestResult {
 		})
 	}
 
+	if runtime.GOOS == "windows" {
+		if platform.BrowserDoHHardened() {
+			res.Items = append(res.Items, SelfTestItem{
+				Name:   "הגדרות דפדפנים",
+				OK:     true,
+				Status: "pass",
+				Detail: "Chrome, Edge, Brave ו-Firefox משתמשים בפרוקסי המערכת ו-DoH כבוי",
+			})
+		} else {
+			res.AllCriticalOK = false
+			res.Items = append(res.Items, SelfTestItem{
+				Name:   "הגדרות דפדפנים",
+				OK:     false,
+				Status: "fail",
+				Detail: "מדיניות DoH/פרוקסי לא אומתה בכל הדפדפנים הנתמכים",
+			})
+		}
+	}
+
 	return res
+}
+
+func probeProxyHTTP(proxyAddr, targetURL string) (int, error) {
+	u, err := url.Parse(targetURL)
+	if err != nil || !u.IsAbs() || u.Host == "" {
+		return 0, fmt.Errorf("invalid probe URL %q", targetURL)
+	}
+	conn, err := net.DialTimeout("tcp", proxyAddr, 2*time.Second)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", u.String(), u.Host); err != nil {
+		return 0, err
+	}
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		return 0, err
+	}
+	var proto string
+	var code int
+	if _, err := fmt.Sscanf(strings.TrimSpace(line), "%s %d", &proto, &code); err != nil {
+		return 0, fmt.Errorf("parse proxy response %q: %w", strings.TrimSpace(line), err)
+	}
+	return code, nil
 }
 
 func probeProxyConnect(proxyAddr, hostPort string) (int, error) {

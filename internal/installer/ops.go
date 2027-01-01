@@ -184,6 +184,17 @@ func InstallOrUpgrade(opts InstallOptions, logger *logging.Logger) error {
 
 	// 2. Sweep leftover broken files, old Run keys, old Uninstall keys, old shortcuts.
 	CleanLeftoverArtifacts(opts.InstallDir, paths, logger)
+	// Keep a valid CA across upgrades, but remove orphaned trusted certificates
+	// left behind by older installs when either half of the local CA is missing.
+	_, certErr := os.Stat(filepath.Join(paths.CADir, "magen-ca.crt"))
+	_, keyErr := os.Stat(filepath.Join(paths.CADir, "magen-ca.key"))
+	if certErr != nil || keyErr != nil {
+		removed, details := RemoveMagenLocalCA()
+		logger.Info("setup", "orphan_ca_cleanup", fmt.Sprintf("removed=%d details=%s", removed, strings.Join(details, ",")))
+		if err := os.RemoveAll(paths.CADir); err != nil {
+			return fmt.Errorf("remove orphaned CA files: %w", err)
+		}
+	}
 
 	// 3. Ensure install directory and atomically write unified Magen.exe payload.
 	if err := os.MkdirAll(opts.InstallDir, 0o755); err != nil {
@@ -240,7 +251,9 @@ func InstallOrUpgrade(opts InstallOptions, logger *logging.Logger) error {
 			// Launch native NetSpark-style Windows window ONCE!
 			uiCmd := exec.Command(mainExe, "--desktop", "--home", paths.BaseDir)
 			platform.ConfigureDetachedCmd(uiCmd)
-			_ = uiCmd.Start()
+			if err := uiCmd.Start(); err != nil {
+				return fmt.Errorf("open Magen control window: %w", err)
+			}
 			if uiCmd.Process != nil {
 				_ = uiCmd.Process.Release()
 			}

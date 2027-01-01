@@ -119,8 +119,8 @@ func BrowserDoHHardened() bool {
 	return false
 }
 
-func ApplyBrowserDoHPoliciesHKCU()  {}
-func RemoveBrowserDoHPoliciesHKCU() {}
+func ApplyBrowserDoHPoliciesHKCU() error { return nil }
+func RemoveBrowserDoHPoliciesHKCU()      {}
 func AcquireSingleInstance(name string) (func(), bool) {
 	return func() {}, false
 }

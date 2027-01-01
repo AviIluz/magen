@@ -13,6 +13,8 @@ $BrowserKeys = @(
     "$Root\SOFTWARE\Policies\Microsoft\Edge",
     "$Root\SOFTWARE\Policies\BraveSoftware\Brave"
 )
+$FirefoxDoHKey = "$Root\SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS"
+$FirefoxProxyKey = "$Root\SOFTWARE\Policies\Mozilla\Firefox\Proxy"
 
 if ($Undo) {
     Write-Host "=== Removing Magen browser DoH/Proxy policies ($Root) ===" -ForegroundColor Cyan
@@ -20,6 +22,12 @@ if ($Undo) {
         if (Test-Path $k) {
             Remove-ItemProperty -Path $k -Name "DnsOverHttpsMode" -ErrorAction SilentlyContinue
             Remove-ItemProperty -Path $k -Name "ProxyMode" -ErrorAction SilentlyContinue
+            Write-Host "Cleaned: $k"
+        }
+    }
+    foreach ($k in @($FirefoxDoHKey, $FirefoxProxyKey)) {
+        if (Test-Path $k) {
+            Remove-ItemProperty -Path $k -Name "Enabled", "Locked", "Mode" -ErrorAction SilentlyContinue
             Write-Host "Cleaned: $k"
         }
     }
@@ -39,10 +47,13 @@ foreach ($k in $BrowserKeys) {
     Write-Host "Hardened: $k (DnsOverHttpsMode=off, ProxyMode=system)" -ForegroundColor Green
 }
 
-Write-Host ""
-Write-Host "Firefox manual check:" -ForegroundColor Cyan
-Write-Host "  Settings -> Privacy & Security -> DNS over HTTPS -> Off"
-Write-Host "  Settings -> Network Settings -> Use system proxy settings"
+New-Item -Path $FirefoxDoHKey -Force | Out-Null
+Set-ItemProperty -Path $FirefoxDoHKey -Name "Enabled" -Type DWord -Value 0
+Set-ItemProperty -Path $FirefoxDoHKey -Name "Locked" -Type DWord -Value 1
+New-Item -Path $FirefoxProxyKey -Force | Out-Null
+Set-ItemProperty -Path $FirefoxProxyKey -Name "Mode" -Type String -Value "system"
+Write-Host "Hardened Firefox (DNS over HTTPS off, system proxy locked)." -ForegroundColor Green
+
 Write-Host ""
 Write-Host "Restart open browsers so the policies take effect."
 Write-Host "To revert: powershell -ExecutionPolicy Bypass -File .\harden-browsers.ps1 -Undo"
