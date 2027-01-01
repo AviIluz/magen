@@ -23,7 +23,13 @@ jobs:
       - name: Install and verify
         shell: pwsh
         run: |
-          $setup = Start-Process .\Magen-Setup.exe -ArgumentList '--silent' -Wait -PassThru
+          $setup = Start-Process .\Magen-Setup.exe -ArgumentList '--silent' -PassThru
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not $setup.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 1
+            $setup.Refresh()
+          }
+          if (-not $setup.HasExited) { throw "Magen-Setup did not exit within 60 seconds" }
           if ($setup.ExitCode -ne 0) { throw "Magen-Setup exited with code $($setup.ExitCode)" }
           Start-Sleep 5
           $p = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
