@@ -229,6 +229,11 @@ func RemoveBrowserPoliciesHKCU() {
 // ScheduleSelfDeleteDir removes installDir (including the running uninstall.exe)
 // cleanly after a 2-second delay using a completely hidden cmd process.
 func ScheduleSelfDeleteDir(installDir string) {
+	_ = os.RemoveAll(installDir)
+	if _, err := os.Stat(installDir); os.IsNotExist(err) {
+		return
+	}
+
 	cmd := exec.Command("cmd.exe", "/c", fmt.Sprintf(`ping 127.0.0.1 -n 3 >nul & rd /s /q "%s"`, installDir))
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,

@@ -19,16 +19,18 @@ jobs:
           go build -o Magen.exe ./cmd/magen-unified
           $in=[IO.File]::OpenRead("Magen.exe"); $out=[IO.File]::Create("cmd/magen-setup/payload/Magen.exe.gz"); $gz=New-Object IO.Compression.GzipStream($out,[IO.Compression.CompressionMode]::Compress); $in.CopyTo($gz); $gz.Close(); $out.Close(); $in.Close()
       - name: Build setup
-        run: go build -o Magen-Setup.exe ./cmd/magen-setup
+        run: go build -tags embedpayload -o Magen-Setup.exe ./cmd/magen-setup
       - name: Install and verify
         shell: pwsh
         run: |
-          Start-Process .\Magen-Setup.exe -Wait
+          $setup = Start-Process .\Magen-Setup.exe -ArgumentList '--silent' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Magen-Setup exited with code $($setup.ExitCode)" }
           Start-Sleep 5
           $p = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
           "ProxyEnable=$($p.ProxyEnable) ProxyServer=$($p.ProxyServer)"
-          curl.exe -s -o NUL -w "youtube via proxy: %{http_code}`n" -x http://127.0.0.1:17890 https://www.youtube.com --max-time 15; echo "youtube curl exit=$LASTEXITCODE"
-          curl.exe -s -o NUL -w "example via proxy: %{http_code}`n" -x http://127.0.0.1:17890 https://example.com --max-time 15; echo "example curl exit=$LASTEXITCODE"
+          if ($p.ProxyEnable -ne 1 -or $p.ProxyServer -notlike '*127.0.0.1:17890*') { throw "Expected Magen proxy settings, got $($p.ProxyEnable) / $($p.ProxyServer)" }
+          curl.exe -s -o NUL -w "example via proxy: %{http_code}`n" -x http://127.0.0.1:17890 https://example.com --max-time 15
+          if ($LASTEXITCODE -ne 0) { throw "example.com proxy check failed with exit code $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         with:
           name: Magen-Setup
