@@ -53,7 +53,7 @@ func TestUIAuthGateHealthApplyAndHarediCopy(t *testing.T) {
 	idxW := httptest.NewRecorder()
 	handler.ServeHTTP(idxW, idxReq)
 	body := idxW.Body.String()
-	for _, want := range []string{`dir="rtl"`, "רמת שמירה קיצונית", "הפעל / שמור רמה", "למה צריך סיסמה?", "lastAuthKey", "activeInside", "בדיקת הגנה", "הגדרות מתקדמות"} {
+	for _, want := range []string{`dir="rtl"`, "רמת שמירה קיצונית", "הפעל / שמור רמה", "למה צריך סיסמה?", "lastAuthKey", "activeInside", "בדיקת הגנה", "הגדרות מתקדמות", "window.confirm"} {
 		if idxW.Code != http.StatusOK || !bytes.Contains([]byte(body), []byte(want)) {
 			t.Fatalf("expected UI to contain %q, code=%d", want, idxW.Code)
 		}

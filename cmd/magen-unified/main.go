@@ -247,6 +247,15 @@ func runFinishInstall(paths config.Paths, installDir string, silent, noLaunch bo
 		fatalNotify("מגן — שגיאת התקנה", fmt.Sprintf("לא ניתן לקרוא את קובץ מגן:\n%v", err))
 		os.Exit(1)
 	}
+	payloads := []installer.PayloadFile{{Name: "Magen.exe", Data: payload}}
+	if sourceInfo, err := os.Stat(exe); err == nil {
+		if installedInfo, statErr := os.Stat(filepath.Join(installDir, "Magen.exe")); statErr == nil &&
+			os.SameFile(sourceInfo, installedInfo) {
+			// A running Windows executable cannot be replaced in place. It is
+			// already installed, so finish registration without rewriting it.
+			payloads = nil
+		}
+	}
 
 	logPath := filepath.Join(paths.LogsDir, "setup.log")
 	logger, err := logging.New(logPath, version.DefaultLogMaxBytes, version.DefaultLogMaxBackups, false)
@@ -259,7 +268,7 @@ func runFinishInstall(paths config.Paths, installDir string, silent, noLaunch bo
 	if err := installer.InstallOrUpgrade(installer.InstallOptions{
 		InstallDir: installDir,
 		DataDir:    paths.BaseDir,
-		Payloads:   []installer.PayloadFile{{Name: "Magen.exe", Data: payload}},
+		Payloads:   payloads,
 		Silent:     silent,
 		NoLaunch:   noLaunch,
 	}, logger); err != nil {

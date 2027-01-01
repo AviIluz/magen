@@ -1,7 +1,10 @@
 package supervisor
 
 import (
+	"bufio"
 	"context"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -12,6 +15,35 @@ import (
 	"magen-v1-core/internal/logging"
 	"magen-v1-core/internal/platform"
 )
+
+func TestProxyHTTPProbeReportsVideoBlockStatus(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		line, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil || !strings.Contains(line, "http://example.com/magen-ci-video-test.mp4") {
+			return
+		}
+		_, _ = fmt.Fprint(conn, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+	}()
+
+	code, err := probeProxyHTTP(listener.Addr().String(), "http://example.com/magen-ci-video-test.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 403 {
+		t.Fatalf("expected video probe to report 403, got %d", code)
+	}
+}
 
 func TestSupervisorFailOpenAfterRepeatedCrashes(t *testing.T) {
 	dir := t.TempDir()

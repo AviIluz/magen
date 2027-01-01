@@ -15,6 +15,8 @@ type ProxySnapshot struct {
 	ProxyServer   string `json:"proxy_server"`
 	ProxyOverride string `json:"proxy_override"`
 	AutoConfigURL string `json:"auto_config_url,omitempty"`
+	AutoDetect    uint32 `json:"auto_detect,omitempty"`
+	HasAutoDetect bool   `json:"has_auto_detect,omitempty"`
 	SavedByMagen  bool   `json:"saved_by_magen"`
 	AppliedAddr   string `json:"applied_addr,omitempty"`
 }
